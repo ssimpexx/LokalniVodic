@@ -1,0 +1,7 @@
+/.gradle/
+/captures/
+/local.properties
+/key.properties
+/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+*.jks
+*.keystore

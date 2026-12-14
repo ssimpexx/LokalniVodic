@@ -1,0 +1,241 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+    function tourPath(id) {
+      return /databases/$(database)/documents/tours/$(id);
+    }
+    function slotPath(id) {
+      return /databases/$(database)/documents/tour_slots/$(id);
+    }
+    function bookingPath(id) {
+      return /databases/$(database)/documents/bookings/$(id);
+    }
+    function reviewPath(id) {
+      return /databases/$(database)/documents/reviews/$(id);
+    }
+    function signedIn() {
+      return request.auth != null;
+    }
+    function account() {
+      return get(userPath(request.auth.uid)).data;
+    }
+    function isRole(role) {
+      return signedIn() && account().role == role;
+    }
+    function owner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+    function ownsTour(id) {
+      return isRole('guide') && get(tourPath(id)).data.guideId == request.auth.uid;
+    }
+    function text(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+    function integer(value, min, max) {
+      return value is int && value >= min && value <= max;
+    }
+    function fields(data, keys) {
+      return data.keys().hasAll(keys) && data.keys().hasOnly(keys);
+    }
+    function changes(old, next, keys) {
+      return next.diff(old).affectedKeys().hasOnly(keys);
+    }
+    function epoch() {
+      return timestamp.value(0);
+    }
+
+    match /users/{uid} {
+      allow get: if owner(uid);
+      allow create: if owner(uid)
+        && fields(request.resource.data, ['uid', 'fullName', 'email', 'role', 'createdAt'])
+        && request.resource.data.uid == uid
+        && text(request.resource.data.fullName, 2, 80)
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role in ['guide', 'tourist']
+        && request.resource.data.createdAt == request.time;
+    }
+
+    function validTour(d) {
+      return text(d.title, 3, 90) && text(d.description, 10, 1500)
+        && text(d.city, 2, 60) && d.category in ['food', 'history', 'culture', 'nature', 'other']
+        && integer(d.pricePerPerson, 1, 1000000)
+        && integer(d.durationMinutes, 1, 1440) && d.isActive is bool;
+    }
+    function releaseAllowed(b, nextStatus) {
+      return b.startDateTime > request.time && (
+        (nextStatus == 'cancelled' && owner(b.touristId) && isRole('tourist')
+          && b.status in ['pending', 'confirmed'])
+        || (nextStatus == 'rejected' && owner(b.guideId) && isRole('guide')
+          && b.status == 'pending')
+      );
+    }
+
+    // The same booking ID must link each counter write to a real status change.
+    function bookingDelta(old, next) {
+      return !exists(bookingPath(next.lastBookingId))
+        ? newHold(getAfter(bookingPath(next.lastBookingId)).data)
+        : releasedHold(
+            get(bookingPath(next.lastBookingId)).data,
+            getAfter(bookingPath(next.lastBookingId)).data
+          );
+    }
+    function newHold(b) {
+      return isRole('tourist') && owner(b.touristId) && b.status == 'pending'
+        && b.paymentStatus == 'paid' && b.createdAt == request.time
+        && integer(b.numberOfPeople, 1, 6) ? b.numberOfPeople : 0;
+    }
+    function releasedHold(before, after) {
+      return releaseAllowed(before, after.status) && after.paymentStatus == 'refunded'
+        ? -before.numberOfPeople : 0;
+    }
+    function expectedHold(old, booking, delta, remaining) {
+      return remaining == 0 ? epoch() :
+        (delta > 0 && booking.endDateTime > old.holdUntil
+          ? booking.endDateTime : old.holdUntil);
+    }
+    function tourCounter(id, old, next) {
+      let b = getAfter(bookingPath(next.lastBookingId)).data;
+      let delta = bookingDelta(old, next);
+      return changes(old, next, ['heldSeats', 'holdUntil', 'lastBookingId'])
+        && b.tourId == id && delta != 0 && next.heldSeats is int
+        && next.heldSeats == old.heldSeats + delta && next.heldSeats >= 0
+        && next.holdUntil == expectedHold(old, b, delta, next.heldSeats);
+    }
+
+    match /tours/{id} {
+      allow get: if (isRole('tourist') && (resource == null || resource.data.isActive))
+        || (isRole('guide') && (resource == null || resource.data.guideId == request.auth.uid));
+      allow list: if (isRole('tourist') && resource.data.isActive == true)
+        || (isRole('guide') && resource.data.guideId == request.auth.uid);
+      allow create: if isRole('guide') && validTour(request.resource.data)
+        && fields(request.resource.data, ['id', 'guideId', 'guideName', 'title',
+          'description', 'city', 'category', 'pricePerPerson', 'durationMinutes',
+          'isActive', 'createdAt', 'heldSeats', 'holdUntil', 'lastBookingId'])
+        && request.resource.data.id == id
+        && request.resource.data.guideId == request.auth.uid
+        && request.resource.data.guideName == account().fullName
+        && request.resource.data.isActive == true
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.heldSeats is int && request.resource.data.heldSeats == 0
+        && request.resource.data.holdUntil == epoch() && request.resource.data.lastBookingId == '';
+      allow update: if (isRole('guide') && owner(resource.data.guideId)
+          && changes(resource.data, request.resource.data, ['title', 'description', 'city',
+            'category', 'pricePerPerson', 'durationMinutes', 'isActive'])
+          && validTour(request.resource.data)
+          && (request.resource.data.isActive == resource.data.isActive
+            || request.resource.data.isActive
+            || resource.data.heldSeats == 0 || resource.data.holdUntil <= request.time))
+        || tourCounter(id, resource.data, request.resource.data);
+    }
+
+    function slotCounter(id, old, next) {
+      let b = getAfter(bookingPath(next.lastBookingId)).data;
+      let delta = bookingDelta(old, next);
+      return changes(old, next, ['reservedSeats', 'lastBookingId'])
+        && b.slotId == id && b.tourId == old.tourId && delta != 0
+        && integer(next.reservedSeats, 0, old.capacity)
+        && next.reservedSeats == old.reservedSeats + delta;
+    }
+    match /tour_slots/{id} {
+      allow get: if isRole('tourist') || (isRole('guide') &&
+        (resource == null || ownsTour(resource.data.tourId)));
+      allow list: if isRole('tourist') || ownsTour(resource.data.tourId);
+      allow create: if isRole('guide')
+        && getAfter(tourPath(request.resource.data.tourId)).data.guideId == request.auth.uid
+        && fields(request.resource.data, ['id', 'tourId', 'startDateTime', 'capacity',
+          'reservedSeats', 'lastBookingId'])
+        && request.resource.data.id == id
+        && request.resource.data.startDateTime is timestamp
+        && request.resource.data.startDateTime > request.time
+        && integer(request.resource.data.capacity, 1, 999)
+        && request.resource.data.reservedSeats is int && request.resource.data.reservedSeats == 0
+        && request.resource.data.lastBookingId == '';
+      allow update: if (ownsTour(resource.data.tourId)
+          && changes(resource.data, request.resource.data, ['startDateTime', 'capacity'])
+          && request.resource.data.startDateTime is timestamp
+          && request.resource.data.startDateTime > request.time
+          && (resource.data.reservedSeats == 0
+            || request.resource.data.startDateTime == resource.data.startDateTime)
+          && integer(request.resource.data.capacity, resource.data.reservedSeats + 0, 999)
+          && request.resource.data.capacity > 0)
+        || slotCounter(id, resource.data, request.resource.data);
+      allow delete: if ownsTour(resource.data.tourId) && resource.data.reservedSeats == 0;
+    }
+
+    function matchingCounters(b, delta) {
+      let slot = get(slotPath(b.slotId)).data;
+      let nextSlot = getAfter(slotPath(b.slotId)).data;
+      let tour = get(tourPath(b.tourId)).data;
+      let nextTour = getAfter(tourPath(b.tourId)).data;
+      return slot.tourId == b.tourId && tour.guideId == b.guideId
+        && nextSlot.lastBookingId == b.id && nextTour.lastBookingId == b.id
+        && nextSlot.reservedSeats == slot.reservedSeats + delta
+        && nextTour.heldSeats == tour.heldSeats + delta;
+    }
+    function matchesQuote(b) {
+      let slot = get(slotPath(b.slotId)).data;
+      let tour = get(tourPath(b.tourId)).data;
+      return tour.isActive && b.tourTitle == tour.title
+        && b.startDateTime == slot.startDateTime && b.startDateTime > request.time
+        && b.endDateTime == b.startDateTime + duration.value(tour.durationMinutes, 'm')
+        && b.pricePerPerson == tour.pricePerPerson
+        && b.totalPrice == b.pricePerPerson * b.numberOfPeople;
+    }
+    function bookingParty(b) {
+      return (isRole('tourist') && owner(b.touristId))
+        || (isRole('guide') && owner(b.guideId));
+    }
+    function marksReviewed(id, b, next) {
+      return isRole('tourist') && owner(b.touristId) && b.status == 'confirmed'
+        && b.endDateTime <= request.time && b.reviewed == false && next.reviewed == true
+        && changes(b, next, ['reviewed']) && !exists(reviewPath(id))
+        && existsAfter(reviewPath(id));
+    }
+    match /bookings/{id} {
+      allow get: if (resource == null && isRole('tourist')) || bookingParty(resource.data);
+      allow list: if bookingParty(resource.data);
+      allow create: if isRole('tourist') && owner(request.resource.data.touristId)
+        && fields(request.resource.data, ['id', 'touristId', 'guideId', 'tourId', 'slotId',
+          'touristName', 'tourTitle', 'startDateTime', 'endDateTime', 'numberOfPeople',
+          'pricePerPerson', 'totalPrice', 'status', 'paymentStatus', 'reviewed', 'createdAt'])
+        && request.resource.data.id == id && request.resource.data.touristName == account().fullName
+        && integer(request.resource.data.numberOfPeople, 1, 6)
+        && request.resource.data.pricePerPerson is int && request.resource.data.totalPrice is int
+        && request.resource.data.status == 'pending' && request.resource.data.paymentStatus == 'paid'
+        && request.resource.data.reviewed == false && request.resource.data.createdAt == request.time
+        && matchesQuote(request.resource.data)
+        && matchingCounters(request.resource.data, request.resource.data.numberOfPeople);
+      allow update: if (
+          isRole('guide') && owner(resource.data.guideId)
+          && resource.data.status == 'pending' && resource.data.startDateTime > request.time
+          && request.resource.data.status == 'confirmed'
+          && changes(resource.data, request.resource.data, ['status']))
+        || (releaseAllowed(resource.data, request.resource.data.status)
+          && request.resource.data.paymentStatus == 'refunded'
+          && changes(resource.data, request.resource.data, ['status', 'paymentStatus'])
+          && matchingCounters(resource.data, -resource.data.numberOfPeople))
+        || marksReviewed(id, resource.data, request.resource.data);
+    }
+
+    function validReview(id, review) {
+      let booking = get(bookingPath(id)).data;
+      return isRole('tourist') && owner(booking.touristId)
+        && booking.status == 'confirmed' && booking.endDateTime <= request.time
+        && booking.reviewed == false && getAfter(bookingPath(id)).data.reviewed == true
+        && fields(review, ['id', 'bookingId', 'tourId', 'tourTitle', 'guideId',
+          'touristId', 'rating', 'comment', 'createdAt'])
+        && review.id == id && review.bookingId == id && review.tourId == booking.tourId
+        && review.tourTitle == booking.tourTitle && review.guideId == booking.guideId
+        && review.touristId == booking.touristId && integer(review.rating, 1, 5)
+        && text(review.comment, 0, 300) && review.createdAt == request.time;
+    }
+    match /reviews/{id} {
+      allow read: if isRole('tourist') ||
+        (isRole('guide') && resource.data.guideId == request.auth.uid);
+      allow create: if validReview(id, request.resource.data);
+    }
+  }
+}
