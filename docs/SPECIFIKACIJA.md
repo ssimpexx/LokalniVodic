@@ -7,7 +7,7 @@ Elektronsko in mobilno poslovanje · 2026/27
 | **Člani** | Marija Trpkova, Siniša Savić |
 | **Repozitorij** | [https://github.com/ssimpexx/LokalniVodic](https://github.com/ssimpexx/LokalniVodic) |
 | **Platforma in orodja** | Android, Flutter, Dart, Material, Firebase Authentication in Cloud Firestore |
-| **Različica dokumenta** | 0.3, 15. 12. 2026 |
+| **Različica dokumenta** | 0.4, 16. 12. 2026 |
 
 ## 1. Uvod
 
@@ -519,7 +519,7 @@ erDiagram
 | `slotId` | string | da | Povezava na tour_slots. |
 | `startDateTime` | Timestamp | da | Začetek ob oddaji. |
 | `endDateTime` | Timestamp | da | Začetek + trajanje ture ob oddaji. |
-| `numberOfPeople` | integer | da | Število oseb, od 1 do 6. |
+| `numberOfPeople` | integer | da | Število oseb, od 1 do števila prostih mest ob oddaji. |
 | `pricePerPerson` | integer | da | Cena na osebo ob oddaji, v centih. |
 | `totalPrice` | integer | da | Skupna cena v centih. |
 | `status` | string | da | pending, confirmed, rejected ali cancelled. |
@@ -576,7 +576,7 @@ Pri napačnih podatkih se uporabnik ne prijavi. Pri nedosegljivi storitvi se pri
 | Namen | Branje tur, terminov, profilov, rezervacij in ocen ter atomski zapisi. |
 | Dokumentacija | [Transakcije Firestore](https://firebase.google.com/docs/firestore/manage-data/transactions) |
 | Avtentikacija | SDK uporabi sejo Firebase Authentication. Firestore Security Rules preverijo UID, vlogo in lastništvo. |
-| Omejitve | Pri rezervaciji sta dovoljena največ 6 oseb in največ toliko oseb, kolikor je še prostih mest. Lokalni emulator uporablja vrata 8080. |
+| Omejitve | Turist lahko rezervira od enega mesta do vseh še prostih mest izbranega termina. Lokalni emulator uporablja vrata 8080. |
 
 **Primer zahteve** `tour_slots.where('tourId', isEqualTo: 'tura_01').snapshots()`. Pri oddaji rezervacije `runTransaction` bere dokumente in v istem zapisu uskladi rezervacijo ter števca ture in termina.
 
@@ -694,7 +694,7 @@ stateDiagram-v2
 
 - **Vhod.** Kapaciteta in zasedenost termina v osebah, zahtevano število oseb, cena v centih, izbrani prihodnji termin in ID oddaje.
 - **Izhod.** Skupna cena v centih, status nove rezervacije in posodobljena zasedenost ali napaka.
-- **Pravilo.** Prosta mesta = kapaciteta − zasedenost. Zahtevek je veljaven, če je število oseb med 1 in 6 in ne presega prostih mest. Skupna cena = cena na osebo × število oseb. Transakcija po ponovnem branju podatkov zapiše rezervacijo in poveča zasedenost. Po potrditvi se zasedenost ne spreminja.
+- **Pravilo.** Prosta mesta = kapaciteta − zasedenost. Zahtevek je veljaven, če je število oseb od 1 do števila prostih mest. Skupna cena = cena na osebo × število oseb. Transakcija po ponovnem branju podatkov zapiše rezervacijo in poveča zasedenost. Po potrditvi se zasedenost ne spreminja.
 - **Robni primeri.** Za pretekli ali premaknjen termin, neaktivno turo, spremenjeno ponudbo ali premalo mest je oddaja zavrnjena. Ponovitev oddaje z istim ID-jem ne spremeni zasedenosti še enkrat.
 - **Primer.** Pri kapaciteti 10, brez zasedenih mest, in ceni 1500 centov je rezervacija dveh oseb vredna 3000 centov. Po zapisu ostane 8 prostih mest.
 
@@ -709,7 +709,7 @@ Status **Narejeno** pomeni, da je bil osnovni potek preverjen na emulatorju Andr
 | US-03 | Must | Moje ture, Nova tura | Android je ustvaril turo. Firebase preskusi so preverili lastništvo, urejanje in neveljavne zapise. Prikaz napake v obrazcu je ročni preskus. | Narejeno |
 | US-04 | Must | Termini, Nov termin | Android je ustvaril termin z 10 mesti. Firebase je preveril zavrnitev prenizke kapacitete. | Narejeno |
 | US-05 | Must | Razišči, Filtri, Podrobnosti | Android je prebral objavljeno turo in uporabil iskanje. Flutter preskus filtrov je v kodi, izvedbo v tem okolju je preprečil zaganjalnik. | Narejeno, prazno stanje za ročni preizkus |
-| US-06 | Must | Rezervacija, Simulirano plačilo | Android je rezerviral dve mesti. Firebase preskusi so preverili sočasnost, prekoračitev kapacitete in varno ponovitev. | Narejeno |
+| US-06 | Must | Rezervacija, Simulirano plačilo | Android je rezerviral dve mesti. Lokalni preskusi Firebase so preverili sočasnost, prekoračitev kapacitete in varno ponovitev. Dopolnjeni preskusi 16. 12. 2026 so preverili rezervaciji za 7 in 13 oseb na terminu z 20 mesti, skupno ceno in sprostitev mest. | Narejeno |
 | US-07 | Must | Rezervacije vodnika, Moje rezervacije | Android je potrdil rezervacijo in jo znova prebral po zagonu. Firebase preskusi pokrivajo zavrnitev in omejitev časa. | Narejeno |
 | US-08 | Must | Moje rezervacije | Android je po zagonu prebral potrjeno lastno rezervacijo. Firebase preskusi so preverili zasebnost rezervacij. | Narejeno |
 | US-09 | Could | Moje rezervacije, Oceni turo, Podrobnosti | Firebase preskusi pokrivajo upravičenost, enkratno oceno in branje ocen. | Narejeno |
@@ -725,3 +725,4 @@ Analiza Flutter in sedem preskusov lokalnega sistema Firebase so prestali prever
 | 0.1 | 14. 12. 2026 | Prva funkcionalna specifikacija seminarske različice. |
 | 0.2 | 14. 12. 2026 | Uskladitev s predlogo, imena članov, zgodbe z robnimi scenariji, skice, diagrami, atributi in sledljivost. |
 | 0.3 | 15. 12. 2026 | Dodana povezava do javnega repozitorija in natančnejši opis preskusnega okolja. |
+| 0.4 | 16. 12. 2026 | Število oseb pri rezervaciji je omejeno s prostimi mesti izbranega termina. |

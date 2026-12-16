@@ -46,13 +46,14 @@ void main() {
       ),
     );
     final start = DateTime.now().toUtc().add(const Duration(days: 1));
-    await service.saveSlot(tourId, start, 2);
+    const capacity = 20;
+    await service.saveSlot(tourId, start, capacity);
     final slot =
         (await service
                 .slots(tourId: tourId)
                 .firstWhere((slots) => slots.isNotEmpty))
             .single;
-    expect(slot.remaining, 2);
+    expect(slot.remaining, capacity);
 
     await service.signOut();
     await service.register('Maja Zupan', touristEmail, password, Role.tourist);
@@ -70,8 +71,12 @@ void main() {
     ).apply(listings, [slot], 'stare Ljubljane', DateTime.now());
     final tour = filtered.singleWhere((tour) => tour.id == tourId);
     final bookingId = service.newBookingId();
-    await service.book(tourist, tour, slot, 2, bookingId);
-    await service.book(tourist, tour, slot, 2, bookingId);
+    await expectLater(
+      service.book(tourist, tour, slot, capacity + 1, service.newBookingId()),
+      throwsA(isA<AppFailure>()),
+    );
+    await service.book(tourist, tour, slot, capacity, bookingId);
+    await service.book(tourist, tour, slot, capacity, bookingId);
     await expectLater(
       service.book(tourist, tour, slot, 1, service.newBookingId()),
       throwsA(isA<AppFailure>()),
@@ -84,7 +89,8 @@ void main() {
                       bookings.any((booking) => booking.id == bookingId),
                 ))
             .single;
-    expect(paid.total, 3600);
+    expect(paid.people, capacity);
+    expect(paid.total, 1800 * capacity);
     expect(paid.payment, PaymentStatus.paid);
     expect(paid.status, BookingStatus.pending);
 
@@ -99,7 +105,7 @@ void main() {
     final full = await service
         .slots(tourId: tourId)
         .firstWhere((slots) => slots.singleOrNull?.remaining == 0);
-    expect(full.single.reserved, 2);
+    expect(full.single.reserved, capacity);
     await service.changeBooking(guide, bookingId, BookingStatus.confirmed);
 
     await service.signOut();
@@ -124,7 +130,7 @@ void main() {
     );
     final restored = await service
         .slots(tourId: tourId)
-        .firstWhere((slots) => slots.singleOrNull?.remaining == 2);
+        .firstWhere((slots) => slots.singleOrNull?.remaining == capacity);
     expect(restored.single.reserved, 0);
     final cancelled =
         (await service

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -621,7 +620,7 @@ class _PartyScreenState extends State<_PartyScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final max = math.min(6, widget.slot.remaining);
+    final remaining = widget.slot.remaining;
     return Scaffold(
       appBar: AppBar(title: const Text('Rezervacija')),
       body: PageBody(
@@ -636,9 +635,11 @@ class _PartyScreenState extends State<_PartyScreen> {
               children: [
                 DropdownButtonFormField<int>(
                   initialValue: _people,
+                  isExpanded: true,
+                  menuMaxHeight: 320,
                   decoration: const InputDecoration(labelText: 'Število oseb'),
                   items: [
-                    for (var people = 1; people <= max; people++)
+                    for (var people = 1; people <= remaining; people++)
                       DropdownMenuItem(value: people, child: Text('$people')),
                   ],
                   onChanged: (people) => setState(() => _people = people!),

@@ -248,7 +248,7 @@ class Marketplace {
         slot.start != selectedSlot.start) {
       throw const AppFailure('Izbrani termin ni več na voljo.');
     }
-    if (people < 1 || people > 6 || people > slot.remaining) {
+    if (people < 1 || people > slot.remaining) {
       throw const AppFailure('Za toliko oseb ni več prostih mest.');
     }
     if (tour.details.price != quote.details.price ||

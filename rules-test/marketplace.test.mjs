@@ -16,6 +16,8 @@ const {
 
 const projectId = 'demo-lokalnivodic';
 const host = '127.0.0.1';
+const firestorePort = Number(process.env.RULES_TEST_FIRESTORE_PORT ?? 8080);
+const authPort = Number(process.env.RULES_TEST_AUTH_PORT ?? 9099);
 const epoch = Timestamp.fromMillis(0);
 const now = Date.now();
 const future = Timestamp.fromMillis(now + 86_400_000);
@@ -31,9 +33,9 @@ function client(name) {
     projectId, apiKey: 'demo-local-api-key', appId: 'demo-local-app',
   }, name);
   const auth = getAuth(app);
-  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectAuthEmulator(auth, `http://${host}:${authPort}`, { disableWarnings: true });
   const db = getFirestore(app);
-  connectFirestoreEmulator(db, host, 8080);
+  connectFirestoreEmulator(db, host, firestorePort);
   return { app, auth, db };
 }
 
@@ -115,7 +117,7 @@ function reviewBooking(tourist, id, booking, rating = 5) {
 }
 
 test('email/password accounts and marketplace workflows with Firestore rules', async (t) => {
-  const environment = await initializeTestEnvironment({ projectId, firestore: { host, port: 8080 } });
+  const environment = await initializeTestEnvironment({ projectId, firestore: { host, port: firestorePort } });
   await environment.clearFirestore();
   const apps = [];
   t.after(async () => {
@@ -231,6 +233,39 @@ test('email/password accounts and marketplace workflows with Firestore rules', a
     await assertSucceeds(updateDoc(ref(guide.db, 'tours/' + tourId), { isActive: false }));
     assert.equal((await getDocs(query(collection(tourist.db, 'tours'), where('isActive', '==', true)))).size, 0);
     await assertSucceeds(updateDoc(ref(guide.db, 'tours/' + tourId), { isActive: true }));
+  });
+
+  await t.test('groups can reserve all remaining seats and cancel the correct number', async () => {
+    const groupSlot = 'skupinski-termin';
+    const slotPath = 'tour_slots/' + groupSlot;
+    const tourPath = 'tours/' + tourId;
+    await assertSucceeds(setDoc(ref(guide.db, slotPath), slotData(groupSlot, future, 20)));
+    await assertFails(createBooking(tourist, 'too-many', 21, groupSlot));
+    await assertFails(createBooking(tourist, 'zero-people', 0, groupSlot));
+    await assertFails(createBooking(tourist, 'fractional-people', 7.5, groupSlot));
+
+    await assertSucceeds(createBooking(tourist, 'group-seven', 7, groupSlot));
+    const first = await data(tourist.db, 'bookings/group-seven');
+    assert.equal(first.numberOfPeople, 7);
+    assert.equal(first.totalPrice, first.pricePerPerson * 7);
+    assert.equal((await data(tourist.db, slotPath)).reservedSeats, 7);
+    await assertFails(createBooking(otherTourist, 'over-remaining', 14, groupSlot));
+    await assertSucceeds(createBooking(otherTourist, 'group-thirteen', 13, groupSlot));
+    assert.equal((await data(tourist.db, slotPath)).reservedSeats, 20);
+    assert.equal((await data(tourist.db, tourPath)).heldSeats, 20);
+    await assertFails(createBooking(tourist, 'full-slot', 1, groupSlot));
+
+    await assertSucceeds(releaseBooking(tourist, 'group-seven', 'cancelled'));
+    const cancelled = await data(tourist.db, 'bookings/group-seven');
+    assert.equal(cancelled.status, 'cancelled');
+    assert.equal(cancelled.paymentStatus, 'refunded');
+    assert.equal(cancelled.totalPrice, first.totalPrice);
+    assert.equal((await data(tourist.db, slotPath)).reservedSeats, 13);
+    assert.equal((await data(tourist.db, tourPath)).heldSeats, 13);
+    await assertFails(releaseBooking(tourist, 'group-seven', 'cancelled'));
+    await assertSucceeds(releaseBooking(otherTourist, 'group-thirteen', 'cancelled'));
+    assert.equal((await data(tourist.db, slotPath)).reservedSeats, 0);
+    assert.equal((await data(tourist.db, tourPath)).heldSeats, 0);
   });
 
   await t.test('only the tourist can review a completed confirmed reservation once', async () => {

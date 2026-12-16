@@ -6,6 +6,10 @@ Elektronsko in mobilno poslovanje, 2026/27 · Marija Trpkova in Siniša Savić
 
 [Funkcionalna specifikacija](docs/SPECIFIKACIJA.md)
 
+## APK za Cloud Firebase
+
+Shrani konfiguracijo Firebase za `si.uni_lj.fri.lokalni_vodic` v `android/app/google-services.json`. V korenu projekta zaženi `flutter pub get` in `flutter build apk --debug`. APK je v `build/app/outputs/flutter-apk/app-debug.apk`. Za rezervacije nad šest oseb mora projekt Cloud Firestore uporabljati posodobljena pravila iz `firestore.rules`.
+
 ## Lokalni zagon
 
 Potrebuješ Flutter, Android SDK (Platform 36 in Platform-Tools), Node.js 22 ali novejši, Javo 21 ali novejšo in Firebase CLI. Uporabi Android 7.0 ali novejši. Na telefonu omogoči razhroščevanje USB.

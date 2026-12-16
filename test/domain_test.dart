@@ -168,14 +168,18 @@ Tour sampleTour(
   'holdUntil': Timestamp(0, 0),
 });
 
-TourSlot sampleSlot(String tour, DateTime start, {int reserved = 0}) =>
-    TourSlot.fromData({
-      'id': 'slot',
-      'tourId': tour,
-      'startDateTime': Timestamp.fromDate(start),
-      'capacity': 4,
-      'reservedSeats': reserved,
-    });
+TourSlot sampleSlot(
+  String tour,
+  DateTime start, {
+  int capacity = 4,
+  int reserved = 0,
+}) => TourSlot.fromData({
+  'id': 'slot',
+  'tourId': tour,
+  'startDateTime': Timestamp.fromDate(start),
+  'capacity': capacity,
+  'reservedSeats': reserved,
+});
 
 Booking sampleBooking(
   BookingStatus status,

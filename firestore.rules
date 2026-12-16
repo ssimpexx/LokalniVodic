@@ -85,7 +85,7 @@ service cloud.firestore {
     function newHold(b) {
       return isRole('tourist') && owner(b.touristId) && b.status == 'pending'
         && b.paymentStatus == 'paid' && b.createdAt == request.time
-        && integer(b.numberOfPeople, 1, 6) ? b.numberOfPeople : 0;
+        && b.numberOfPeople is int && b.numberOfPeople > 0 ? b.numberOfPeople : 0;
     }
     function releasedHold(before, after) {
       return releaseAllowed(before, after.status) && after.paymentStatus == 'refunded'
@@ -180,6 +180,7 @@ service cloud.firestore {
       let tour = get(tourPath(b.tourId)).data;
       return tour.isActive && b.tourTitle == tour.title
         && b.startDateTime == slot.startDateTime && b.startDateTime > request.time
+        && integer(b.numberOfPeople, 1, slot.capacity - slot.reservedSeats)
         && b.endDateTime == b.startDateTime + duration.value(tour.durationMinutes, 'm')
         && b.pricePerPerson == tour.pricePerPerson
         && b.totalPrice == b.pricePerPerson * b.numberOfPeople;
@@ -202,7 +203,6 @@ service cloud.firestore {
           'touristName', 'tourTitle', 'startDateTime', 'endDateTime', 'numberOfPeople',
           'pricePerPerson', 'totalPrice', 'status', 'paymentStatus', 'reviewed', 'createdAt'])
         && request.resource.data.id == id && request.resource.data.touristName == account().fullName
-        && integer(request.resource.data.numberOfPeople, 1, 6)
         && request.resource.data.pricePerPerson is int && request.resource.data.totalPrice is int
         && request.resource.data.status == 'pending' && request.resource.data.paymentStatus == 'paid'
         && request.resource.data.reviewed == false && request.resource.data.createdAt == request.time
